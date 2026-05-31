@@ -1,0 +1,26 @@
+{
+  "name": "ny-13demographics",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "serve": "netlify dev",
+    "clean": "rimraf dist"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4",
+    "@types/leaflet": "^1.9.21",
+    "vue": "^3.5.35"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.7",
+    "vite": "^8.0.14",
+    "typescript": "^6.0.3",
+    "@types/node": "^25.9.1",
+    "netlify-cli": "^26.0.2",
+    "rimraf": "^6.1.3"
+  }
+}
