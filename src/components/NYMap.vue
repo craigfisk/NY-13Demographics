@@ -22,17 +22,21 @@
       <label :class="{ active: layer === 'republican' }" @click="setLayer('republican')">
         <span class="swatch republican-swatch"></span> Registered Republicans (% of voters)
       </label>
+      <label :class="{ active: layer === 'male_unaff_over50' }" @click="setLayer('male_unaff_over50')">
+        <span class="swatch male-unaff-over50-swatch"></span> Male unaffiliated voters 50+ (% of voters)
+      </label>
     </div>
 
     <div id="ny-map" ref="mapEl"></div>
 
     <div v-if="layer !== 'district'" class="legend">
       <div class="legend-title">
-        {{ layer === 'hispanic'    ? '% Hispanic/Latino'
-         : layer === 'young'       ? '% age 18–34'
-         : layer === 'democrat'    ? '% Registered Democrat'
-         : layer === 'republican'  ? '% Registered Republican'
-         :                           '% Unaffiliated' }}
+        {{ layer === 'hispanic'           ? '% Hispanic/Latino'
+         : layer === 'young'              ? '% age 18–34'
+         : layer === 'democrat'           ? '% Registered Democrat'
+         : layer === 'republican'         ? '% Registered Republican'
+         : layer === 'male_unaff_over50'  ? '% Male unaffiliated, age 50+'
+         :                                  '% Unaffiliated' }}
       </div>
       <div class="legend-scale">
         <span v-for="item in activeLegend" :key="item.label" class="legend-item">
@@ -41,9 +45,10 @@
         </span>
       </div>
       <div class="legend-note">
-        {{ layer === 'hispanic' ? 'Source: ACS 2023 5-yr, Census tracts within NY-13'
-         : layer === 'young'    ? 'Source: ACS 2023 5-yr, voting-age pop.'
-         :                        'Source: NY State Board of Elections enrollment data' }}
+        {{ layer === 'hispanic'          ? 'Source: ACS 2023 5-yr, Census tracts within NY-13'
+         : layer === 'young'             ? 'Source: ACS 2023 5-yr, voting-age pop.'
+         : layer === 'male_unaff_over50' ? 'Source: NY BOE enrollment by gender/age (placeholder data)'
+         :                                 'Source: NY State Board of Elections enrollment data' }}
       </div>
     </div>
   </div>
@@ -54,7 +59,7 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 
-type LayerName = 'district' | 'hispanic' | 'young' | 'democrat' | 'unaffiliated' | 'republican'
+type LayerName = 'district' | 'hispanic' | 'young' | 'democrat' | 'unaffiliated' | 'republican' | 'male_unaff_over50'
 
 const mapEl = ref<HTMLElement | null>(null)
 const loading = ref(true)
@@ -68,6 +73,7 @@ let youngLayer: L.GeoJSON | null = null
 let democratLayer: L.GeoJSON | null = null
 let unaffiliatedLayer: L.GeoJSON | null = null
 let republicanLayer: L.GeoJSON | null = null
+let maleUnaffOver50Layer: L.GeoJSON | null = null
 let demoData: any = null
 let voterData: any = null
 
@@ -87,6 +93,9 @@ const unaffColors = ['#feedde', '#fdbe85', '#fd8d3c', '#e6550d', '#a63603']
 const repBreaks = [0, 3, 6, 10, 15, 100]
 const repColors = ['#fee5d9', '#fcbba1', '#fc9272', '#fb6a4a', '#cb181d']
 
+const maleUnaffOver50Breaks = [0, 1.5, 2.0, 2.5, 3.0, 100]
+const maleUnaffOver50Colors = ['#f2f0f7', '#cbc9e2', '#9e9ac8', '#756bb1', '#54278f']
+
 function colorFor(value: number, breaks: number[], colors: string[]): string {
   for (let i = 0; i < breaks.length - 1; i++) {
     if (value < breaks[i + 1]) return colors[i]
@@ -96,11 +105,12 @@ function colorFor(value: number, breaks: number[], colors: string[]): string {
 
 const activeLegend = computed(() => {
   const [breaks, colors] =
-    layer.value === 'hispanic'     ? [hispanicBreaks, hispanicColors]
-    : layer.value === 'young'      ? [youngBreaks,    youngColors]
-    : layer.value === 'democrat'   ? [demBreaks,      demColors]
-    : layer.value === 'republican' ? [repBreaks,      repColors]
-    :                                [unaffBreaks,    unaffColors]
+    layer.value === 'hispanic'          ? [hispanicBreaks,         hispanicColors]
+    : layer.value === 'young'           ? [youngBreaks,            youngColors]
+    : layer.value === 'democrat'        ? [demBreaks,              demColors]
+    : layer.value === 'republican'      ? [repBreaks,              repColors]
+    : layer.value === 'male_unaff_over50' ? [maleUnaffOver50Breaks, maleUnaffOver50Colors]
+    :                                     [unaffBreaks,            unaffColors]
   return colors.map((c, i) => ({
     color: c,
     label: `${breaks[i]}–${breaks[i + 1]}%`,
@@ -212,6 +222,27 @@ function buildDemoLayers() {
         )
       },
     })
+
+    maleUnaffOver50Layer = L.geoJSON(voterData, {
+      style: (f) => ({
+        fillColor: f?.properties.pct_male_unaff_over50 != null
+          ? colorFor(f.properties.pct_male_unaff_over50, maleUnaffOver50Breaks, maleUnaffOver50Colors)
+          : '#ccc',
+        fillOpacity: 0.75,
+        color: '#666',
+        weight: 0.5,
+      }),
+      onEachFeature: (f, l) => {
+        const p = f.properties
+        l.bindTooltip(
+          `<strong>${p.community_district}</strong><br>` +
+          (p.pct_male_unaff_over50 != null
+            ? `Male unaffiliated voters 50+: <b>${p.pct_male_unaff_over50}%</b>`
+            : 'No data'),
+          { sticky: true }
+        )
+      },
+    })
   }
 }
 
@@ -223,6 +254,7 @@ function setLayer(name: LayerName) {
   democratLayer?.remove()
   unaffiliatedLayer?.remove()
   republicanLayer?.remove()
+  maleUnaffOver50Layer?.remove()
   districtLayer?.remove()
 
   if (name === 'district') {
@@ -241,6 +273,9 @@ function setLayer(name: LayerName) {
     districtLayer?.addTo(map)
   } else if (name === 'republican') {
     republicanLayer?.addTo(map)
+    districtLayer?.addTo(map)
+  } else if (name === 'male_unaff_over50') {
+    maleUnaffOver50Layer?.addTo(map)
     districtLayer?.addTo(map)
   }
 }
@@ -334,12 +369,13 @@ onUnmounted(() => {
   border-radius: 2px;
 }
 
-.district-swatch      { background: #c0392b; }
-.hispanic-swatch      { background: #fb5b34; }
-.young-swatch         { background: #2171b5; }
-.democrat-swatch      { background: #31a354; }
-.unaffiliated-swatch  { background: #fd8d3c; }
-.republican-swatch    { background: #fb6a4a; }
+.district-swatch           { background: #c0392b; }
+.hispanic-swatch           { background: #fb5b34; }
+.young-swatch              { background: #2171b5; }
+.democrat-swatch           { background: #31a354; }
+.unaffiliated-swatch       { background: #fd8d3c; }
+.republican-swatch         { background: #fb6a4a; }
+.male-unaff-over50-swatch  { background: #756bb1; }
 
 #ny-map {
   width: 700px;
