@@ -7,11 +7,23 @@
       <label :class="{ active: layer === 'district' }" @click="setLayer('district')">
         <span class="swatch district-swatch"></span> District outline
       </label>
-      <label :class="{ active: layer === 'hispanic' }" @click="setLayer('hispanic')">
-        <span class="swatch hispanic-swatch"></span> Spanish-speaking (% Hispanic/Latino)
+      <label :class="{ active: layer === 'chinese' }" @click="setLayer('chinese')">
+        <span class="swatch chinese-swatch"></span> Chinese households (% Chinese)
+      </label>
+      <label :class="{ active: layer === 'spanish' }" @click="setLayer('spanish')">
+        <span class="swatch spanish-swatch"></span> Spanish households (% Spanish)
+      </label>
+      <label :class="{ active: layer === 'japanese' }" @click="setLayer('japanese')">
+        <span class="swatch japanese-swatch"></span> Japanese households (% Japanese proxy)
+      </label>
+      <label :class="{ active: layer === 'korean' }" @click="setLayer('korean')">
+        <span class="swatch korean-swatch"></span> Korean households (% Korean)
       </label>
       <label :class="{ active: layer === 'young' }" @click="setLayer('young')">
-        <span class="swatch young-swatch"></span> Young voters (% age 18–34)
+        <span class="swatch young-swatch"></span> Young voters (&lt;=50 years old)
+      </label>
+      <label :class="{ active: layer === 'progressive' }" @click="setLayer('progressive')">
+        <span class="swatch progressive-swatch"></span> Progressive primary voters (index)
       </label>
       <label :class="{ active: layer === 'democrat' }" @click="setLayer('democrat')">
         <span class="swatch democrat-swatch"></span> Registered Democrats (% of voters)
@@ -22,21 +34,21 @@
       <label :class="{ active: layer === 'republican' }" @click="setLayer('republican')">
         <span class="swatch republican-swatch"></span> Registered Republicans (% of voters)
       </label>
-      <label :class="{ active: layer === 'male_unaff_over50' }" @click="setLayer('male_unaff_over50')">
-        <span class="swatch male-unaff-over50-swatch"></span> Male unaffiliated voters 50+ (% of voters)
-      </label>
     </div>
 
     <div id="ny-map" ref="mapEl"></div>
 
     <div v-if="layer !== 'district'" class="legend">
       <div class="legend-title">
-        {{ layer === 'hispanic'           ? '% Hispanic/Latino'
-         : layer === 'young'              ? '% age 18–34'
-         : layer === 'democrat'           ? '% Registered Democrat'
-         : layer === 'republican'         ? '% Registered Republican'
-         : layer === 'male_unaff_over50'  ? '% Male unaffiliated, age 50+'
-         :                                  '% Unaffiliated' }}
+        {{ layer === 'chinese'      ? '% Chinese-speaking households'
+         : layer === 'spanish'      ? '% Spanish-speaking households'
+         : layer === 'japanese'     ? '% Japanese-speaking households'
+         : layer === 'korean'       ? '% Korean-speaking households'
+         : layer === 'young'        ? '% age 18–49 (Young voters)'
+         : layer === 'democrat'     ? '% Registered Democrat'
+         : layer === 'republican'   ? '% Registered Republican'
+         : layer === 'unaffiliated' ? '% Unaffiliated'
+         :                            'Progressive / Anti-Establishment Dem Voter Index' }}
       </div>
       <div class="legend-scale">
         <span v-for="item in activeLegend" :key="item.label" class="legend-item">
@@ -45,10 +57,11 @@
         </span>
       </div>
       <div class="legend-note">
-        {{ layer === 'hispanic'          ? 'Source: ACS 2023 5-yr, Census tracts within NY-13'
-         : layer === 'young'             ? 'Source: ACS 2023 5-yr, voting-age pop.'
-         : layer === 'male_unaff_over50' ? 'Source: NY BOE enrollment by gender/age (placeholder data)'
-         :                                 'Source: NY State Board of Elections enrollment data' }}
+        {{ ['democrat', 'unaffiliated', 'republican'].includes(layer)
+           ? 'Source: NY State Board of Elections enrollment data (Queens CDs)'
+           : layer === 'progressive'
+           ? 'Source: Primary election results model, Queens CDs within NY-06'
+           : 'Source: ACS 2023 5-yr, Census tracts within NY-06' }}
       </div>
     </div>
   </div>
@@ -59,7 +72,7 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 
-type LayerName = 'district' | 'hispanic' | 'young' | 'democrat' | 'unaffiliated' | 'republican' | 'male_unaff_over50'
+type LayerName = 'district' | 'chinese' | 'spanish' | 'japanese' | 'korean' | 'young' | 'progressive' | 'democrat' | 'unaffiliated' | 'republican'
 
 const mapEl = ref<HTMLElement | null>(null)
 const loading = ref(true)
@@ -68,33 +81,46 @@ const layer = ref<LayerName>('district')
 
 let map: L.Map | null = null
 let districtLayer: L.GeoJSON | null = null
-let hispanicLayer: L.GeoJSON | null = null
+let chineseLayer: L.GeoJSON | null = null
+let spanishLayer: L.GeoJSON | null = null
+let japaneseLayer: L.GeoJSON | null = null
+let koreanLayer: L.GeoJSON | null = null
 let youngLayer: L.GeoJSON | null = null
+let progressiveLayer: L.GeoJSON | null = null
 let democratLayer: L.GeoJSON | null = null
 let unaffiliatedLayer: L.GeoJSON | null = null
 let republicanLayer: L.GeoJSON | null = null
-let maleUnaffOver50Layer: L.GeoJSON | null = null
+
 let demoData: any = null
 let voterData: any = null
 
 // Color scales
-const hispanicBreaks = [0, 10, 25, 45, 65, 100]
-const hispanicColors = ['#fff5f0', '#fca082', '#fb5b34', '#cb1a1c', '#67000d']
+const chineseBreaks = [0, 5, 15, 30, 50, 100]
+const chineseColors = ['#fff5eb', '#fdd0a2', '#fdae6b', '#f16913', '#a63603']
 
-const youngBreaks = [0, 10, 15, 20, 25, 100]
+const spanishBreaks = [0, 10, 25, 45, 65, 100]
+const spanishColors = ['#fff5f0', '#fca082', '#fb5b34', '#cb1a1c', '#67000d']
+
+const japaneseBreaks = [0, 0.5, 1.0, 2.0, 3.5, 100]
+const japaneseColors = ['#f7fcf5', '#c7e9b4', '#7fcdbb', '#41b6c4', '#0c2c84']
+
+const koreanBreaks = [0, 2, 5, 10, 20, 100]
+const koreanColors  = ['#f7fbff', '#deebf7', '#9ecae1', '#4292c6', '#084594']
+
+const youngBreaks = [0, 25, 35, 45, 55, 100]
 const youngColors  = ['#f7fbff', '#9ecae1', '#4292c6', '#2171b5', '#084594']
 
-const demBreaks = [0, 50, 60, 70, 80, 100]
+const progressiveBreaks = [0, 20, 35, 50, 60, 100]
+const progressiveColors = ['#f2f0f7', '#dadaeb', '#bcbddc', '#9e9ac8', '#6a51a3']
+
+const demBreaks = [0, 55, 65, 75, 85, 100]
 const demColors = ['#edf8e9', '#bae4b3', '#74c476', '#31a354', '#006d2c']
 
-const unaffBreaks = [0, 8, 12, 16, 20, 100]
+const unaffBreaks = [0, 10, 15, 20, 25, 100]
 const unaffColors = ['#feedde', '#fdbe85', '#fd8d3c', '#e6550d', '#a63603']
 
-const repBreaks = [0, 3, 6, 10, 15, 100]
+const repBreaks = [0, 5, 10, 15, 20, 100]
 const repColors = ['#fee5d9', '#fcbba1', '#fc9272', '#fb6a4a', '#cb181d']
-
-const maleUnaffOver50Breaks = [0, 1.5, 2.0, 2.5, 3.0, 100]
-const maleUnaffOver50Colors = ['#f2f0f7', '#cbc9e2', '#9e9ac8', '#756bb1', '#54278f']
 
 function colorFor(value: number, breaks: number[], colors: string[]): string {
   for (let i = 0; i < breaks.length - 1; i++) {
@@ -105,12 +131,15 @@ function colorFor(value: number, breaks: number[], colors: string[]): string {
 
 const activeLegend = computed(() => {
   const [breaks, colors] =
-    layer.value === 'hispanic'          ? [hispanicBreaks,         hispanicColors]
-    : layer.value === 'young'           ? [youngBreaks,            youngColors]
-    : layer.value === 'democrat'        ? [demBreaks,              demColors]
-    : layer.value === 'republican'      ? [repBreaks,              repColors]
-    : layer.value === 'male_unaff_over50' ? [maleUnaffOver50Breaks, maleUnaffOver50Colors]
-    :                                     [unaffBreaks,            unaffColors]
+    layer.value === 'chinese'      ? [chineseBreaks,     chineseColors]
+    : layer.value === 'spanish'    ? [spanishBreaks,     spanishColors]
+    : layer.value === 'japanese'   ? [japaneseBreaks,    japaneseColors]
+    : layer.value === 'korean'     ? [koreanBreaks,      koreanColors]
+    : layer.value === 'young'      ? [youngBreaks,       youngColors]
+    : layer.value === 'democrat'   ? [demBreaks,         demColors]
+    : layer.value === 'unaffiliated' ? [unaffBreaks,       unaffColors]
+    : layer.value === 'republican' ? [repBreaks,         repColors]
+    :                                [progressiveBreaks, progressiveColors]
   return colors.map((c, i) => ({
     color: c,
     label: `${breaks[i]}–${breaks[i + 1]}%`,
@@ -121,9 +150,9 @@ function buildDemoLayers() {
   if (!map) return
 
   if (demoData) {
-    hispanicLayer = L.geoJSON(demoData, {
+    chineseLayer = L.geoJSON(demoData, {
       style: (f) => ({
-        fillColor: colorFor(f?.properties.pct_hispanic ?? 0, hispanicBreaks, hispanicColors),
+        fillColor: colorFor(f?.properties.pct_chinese ?? 0, chineseBreaks, chineseColors),
         fillOpacity: 0.75,
         color: '#666',
         weight: 0.5,
@@ -132,8 +161,61 @@ function buildDemoLayers() {
         const p = f.properties
         l.bindTooltip(
           `<strong>Tract ${p.TRACT}</strong><br>` +
-          `Hispanic/Latino: <b>${p.pct_hispanic}%</b><br>` +
-          `Spanish-speaking: <b>${p.pct_spanish}%</b><br>` +
+          `Chinese households: <b>${p.pct_chinese}%</b><br>` +
+          `Pop: ${p.total_pop.toLocaleString()}`,
+          { sticky: true }
+        )
+      },
+    })
+
+    spanishLayer = L.geoJSON(demoData, {
+      style: (f) => ({
+        fillColor: colorFor(f?.properties.pct_spanish ?? 0, spanishBreaks, spanishColors),
+        fillOpacity: 0.75,
+        color: '#666',
+        weight: 0.5,
+      }),
+      onEachFeature: (f, l) => {
+        const p = f.properties
+        l.bindTooltip(
+          `<strong>Tract ${p.TRACT}</strong><br>` +
+          `Spanish households: <b>${p.pct_spanish}%</b><br>` +
+          `Pop: ${p.total_pop.toLocaleString()}`,
+          { sticky: true }
+        )
+      },
+    })
+
+    japaneseLayer = L.geoJSON(demoData, {
+      style: (f) => ({
+        fillColor: colorFor(f?.properties.pct_japanese ?? 0, japaneseBreaks, japaneseColors),
+        fillOpacity: 0.75,
+        color: '#666',
+        weight: 0.5,
+      }),
+      onEachFeature: (f, l) => {
+        const p = f.properties
+        l.bindTooltip(
+          `<strong>Tract ${p.TRACT}</strong><br>` +
+          `Japanese households: <b>${p.pct_japanese}%</b><br>` +
+          `Pop: ${p.total_pop.toLocaleString()}`,
+          { sticky: true }
+        )
+      },
+    })
+
+    koreanLayer = L.geoJSON(demoData, {
+      style: (f) => ({
+        fillColor: colorFor(f?.properties.pct_korean ?? 0, koreanBreaks, koreanColors),
+        fillOpacity: 0.75,
+        color: '#666',
+        weight: 0.5,
+      }),
+      onEachFeature: (f, l) => {
+        const p = f.properties
+        l.bindTooltip(
+          `<strong>Tract ${p.TRACT}</strong><br>` +
+          `Korean households: <b>${p.pct_korean}%</b><br>` +
           `Pop: ${p.total_pop.toLocaleString()}`,
           { sticky: true }
         )
@@ -151,7 +233,7 @@ function buildDemoLayers() {
         const p = f.properties
         l.bindTooltip(
           `<strong>Tract ${p.TRACT}</strong><br>` +
-          `Age 18–34: <b>${p.pct_young}%</b><br>` +
+          `Age 18–49: <b>${p.pct_young}%</b><br>` +
           `Pop: ${p.total_pop.toLocaleString()}`,
           { sticky: true }
         )
@@ -160,6 +242,27 @@ function buildDemoLayers() {
   }
 
   if (voterData) {
+    progressiveLayer = L.geoJSON(voterData, {
+      style: (f) => ({
+        fillColor: f?.properties.pct_progressive != null
+          ? colorFor(f.properties.pct_progressive, progressiveBreaks, progressiveColors)
+          : '#ccc',
+        fillOpacity: 0.75,
+        color: '#666',
+        weight: 0.5,
+      }),
+      onEachFeature: (f, l) => {
+        const p = f.properties
+        l.bindTooltip(
+          `<strong>${p.community_district}</strong><br>` +
+          (p.pct_progressive != null
+            ? `Progressive Primary Index: <b>${p.pct_progressive}%</b>`
+            : 'No residential data'),
+          { sticky: true }
+        )
+      },
+    })
+
     democratLayer = L.geoJSON(voterData, {
       style: (f) => ({
         fillColor: f?.properties.pct_dem != null
@@ -175,7 +278,7 @@ function buildDemoLayers() {
           `<strong>${p.community_district}</strong><br>` +
           (p.pct_dem != null
             ? `Registered Democrat: <b>${p.pct_dem}%</b>`
-            : 'No data'),
+            : 'No residential data'),
           { sticky: true }
         )
       },
@@ -195,8 +298,8 @@ function buildDemoLayers() {
         l.bindTooltip(
           `<strong>${p.community_district}</strong><br>` +
           (p.pct_unaffiliated != null
-            ? `Unaffiliated: <b>${p.pct_unaffiliated}%</b>`
-            : 'No data'),
+            ? `Unaffiliated Voters: <b>${p.pct_unaffiliated}%</b>`
+            : 'No residential data'),
           { sticky: true }
         )
       },
@@ -217,28 +320,7 @@ function buildDemoLayers() {
           `<strong>${p.community_district}</strong><br>` +
           (p.pct_rep != null
             ? `Registered Republican: <b>${p.pct_rep}%</b>`
-            : 'No data'),
-          { sticky: true }
-        )
-      },
-    })
-
-    maleUnaffOver50Layer = L.geoJSON(voterData, {
-      style: (f) => ({
-        fillColor: f?.properties.pct_male_unaff_over50 != null
-          ? colorFor(f.properties.pct_male_unaff_over50, maleUnaffOver50Breaks, maleUnaffOver50Colors)
-          : '#ccc',
-        fillOpacity: 0.75,
-        color: '#666',
-        weight: 0.5,
-      }),
-      onEachFeature: (f, l) => {
-        const p = f.properties
-        l.bindTooltip(
-          `<strong>${p.community_district}</strong><br>` +
-          (p.pct_male_unaff_over50 != null
-            ? `Male unaffiliated voters 50+: <b>${p.pct_male_unaff_over50}%</b>`
-            : 'No data'),
+            : 'No residential data'),
           { sticky: true }
         )
       },
@@ -249,33 +331,30 @@ function buildDemoLayers() {
 function setLayer(name: LayerName) {
   if (!map) return
   layer.value = name
-  hispanicLayer?.remove()
+  chineseLayer?.remove()
+  spanishLayer?.remove()
+  japaneseLayer?.remove()
+  koreanLayer?.remove()
   youngLayer?.remove()
+  progressiveLayer?.remove()
   democratLayer?.remove()
   unaffiliatedLayer?.remove()
   republicanLayer?.remove()
-  maleUnaffOver50Layer?.remove()
   districtLayer?.remove()
 
   if (name === 'district') {
     districtLayer?.addTo(map)
-  } else if (name === 'hispanic') {
-    hispanicLayer?.addTo(map)
-    districtLayer?.addTo(map)
-  } else if (name === 'young') {
-    youngLayer?.addTo(map)
-    districtLayer?.addTo(map)
-  } else if (name === 'democrat') {
-    democratLayer?.addTo(map)
-    districtLayer?.addTo(map)
-  } else if (name === 'unaffiliated') {
-    unaffiliatedLayer?.addTo(map)
-    districtLayer?.addTo(map)
-  } else if (name === 'republican') {
-    republicanLayer?.addTo(map)
-    districtLayer?.addTo(map)
-  } else if (name === 'male_unaff_over50') {
-    maleUnaffOver50Layer?.addTo(map)
+  } else {
+    if (name === 'chinese') chineseLayer?.addTo(map)
+    else if (name === 'spanish') spanishLayer?.addTo(map)
+    else if (name === 'japanese') japaneseLayer?.addTo(map)
+    else if (name === 'korean') koreanLayer?.addTo(map)
+    else if (name === 'young') youngLayer?.addTo(map)
+    else if (name === 'progressive') progressiveLayer?.addTo(map)
+    else if (name === 'democrat') democratLayer?.addTo(map)
+    else if (name === 'unaffiliated') unaffiliatedLayer?.addTo(map)
+    else if (name === 'republican') republicanLayer?.addTo(map)
+
     districtLayer?.addTo(map)
   }
 }
@@ -285,7 +364,7 @@ watch(layer, setLayer)
 onMounted(async () => {
   if (!mapEl.value) return
 
-  map = L.map(mapEl.value).setView([40.845, -73.925], 11)
+  map = L.map(mapEl.value).setView([40.73, -73.82], 12)
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     maxZoom: 18,
@@ -293,8 +372,8 @@ onMounted(async () => {
 
   try {
     const [districtRes, demoRes] = await Promise.all([
-      fetch('/ny13.geojson'),
-      fetch('/ny13-demo.geojson'),
+      fetch('/ny06.geojson'),
+      fetch('/ny06-demo.geojson'),
     ])
     if (!districtRes.ok) throw new Error(`district HTTP ${districtRes.status}`)
     if (!demoRes.ok)     throw new Error(`demo HTTP ${demoRes.status}`)
@@ -302,7 +381,7 @@ onMounted(async () => {
     const districtGeojson = await districtRes.json()
     demoData = await demoRes.json()
 
-    const voterRes = await fetch('/ny13-voters.geojson').catch(() => null)
+    const voterRes = await fetch('/ny06-voters.geojson').catch(() => null)
     if (voterRes?.ok) voterData = await voterRes.json()
 
     districtLayer = L.geoJSON(districtGeojson, {
@@ -369,13 +448,16 @@ onUnmounted(() => {
   border-radius: 2px;
 }
 
-.district-swatch           { background: #c0392b; }
-.hispanic-swatch           { background: #fb5b34; }
-.young-swatch              { background: #2171b5; }
-.democrat-swatch           { background: #31a354; }
-.unaffiliated-swatch       { background: #fd8d3c; }
-.republican-swatch         { background: #fb6a4a; }
-.male-unaff-over50-swatch  { background: #756bb1; }
+.district-swatch     { background: #c0392b; }
+.chinese-swatch      { background: #f16913; }
+.spanish-swatch      { background: #fb5b34; }
+.japanese-swatch     { background: #41b6c4; }
+.korean-swatch       { background: #4292c6; }
+.young-swatch        { background: #2171b5; }
+.progressive-swatch  { background: #9e9ac8; }
+.democrat-swatch     { background: #31a354; }
+.unaffiliated-swatch { background: #fd8d3c; }
+.republican-swatch   { background: #fb6a4a; }
 
 #ny-map {
   width: 700px;

@@ -1,6 +1,6 @@
 <template>
   <div id="app">
-    <h1>NY-13 Demographics</h1>
+    <h1>NY-06 Demographics & primary voters map</h1>
     <NYMap />
   </div>
 </template>
